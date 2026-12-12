@@ -214,7 +214,11 @@ function AgentCard({
   const outlineRef = useAgentOutline(open, deviceOpen)
   const headingRef = useRevealWhenSelected<HTMLDivElement>(selected)
   const hydratingConnections = useStore($hydratingSecondaryConnections)
-  const toggleLabel = `${open ? t.common.collapse : t.common.expand}: ${agent.label}`
+  // While a search holds the card open the chevron stays put but reads as unavailable and says
+  // why, instead of looking clickable and doing nothing (#168313).
+  const toggleLabel = forcedOpen
+    ? t.simplifiedAgents.clearSearchToCollapse
+    : `${open ? t.common.collapse : t.common.expand}: ${agent.label}`
   const hydrating = chats.value === 0 && !chats.more && Boolean(agent.connectionId && hydratingConnections.has(agent.connectionId))
   const collapsedLive = useCollapsedLiveSummary(open, collapsedSessions)
   const rollupSpoken = formatCollapsedRollupSpoken(collapsedLive.summary, t.sidebar.row)
@@ -323,11 +327,15 @@ function AgentCard({
           {foldable && (
             <Tip label={toggleLabel}>
               <Button
+                aria-disabled={forcedOpen || undefined}
                 aria-expanded={open}
                 aria-label={toggleLabel}
                 className="portal-agent-collapse"
-                disabled={forcedOpen}
                 onClick={() => {
+                  if (forcedOpen) {
+                    return
+                  }
+
                   recordIaAction(open ? 'ia.section.agent_collapsed' : 'ia.section.agent_expanded')
                   onToggle(agentKey(agent), open)
                 }}

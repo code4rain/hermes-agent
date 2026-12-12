@@ -244,6 +244,21 @@ it('HADESK-625: folds an agent card while a status filter is active', () => {
   expect(screen.queryByText('default chat')).toBeNull()
 })
 
+it('a search-held agent card offers no dead collapse: its caret reads unavailable and says why (#168313)', () => {
+  const onToggle = vi.fn()
+  const studio = agent('studio', 'default', 'Studio')
+  mount([studio], {}, onToggle, 'deploy', new Map([[agentKey(studio), [{ id: 'hit' } as SessionInfo]]]))
+
+  const caret = screen.getByRole('button', { name: en.simplifiedAgents.clearSearchToCollapse })
+
+  expect(caret.getAttribute('aria-disabled')).toBe('true')
+  expect(caret.getAttribute('aria-expanded')).toBe('true')
+
+  fireEvent.click(caret)
+
+  expect(onToggle).not.toHaveBeenCalled()
+})
+
 it('HADESK-625: a dragstarted press that never travels still folds the machine', () => {
   const onToggle = vi.fn()
   mount([agent('studio', 'default', 'Studio')], {}, onToggle)

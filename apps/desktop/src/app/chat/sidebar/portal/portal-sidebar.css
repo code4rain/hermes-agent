@@ -1664,6 +1664,12 @@ button.portal-section-title:hover {
   color: var(--ui-text-primary);
 }
 
+/* A search holds the card open: the caret keeps the redesign's disabled look, and its tip says why. */
+.portal-sidebar .portal-agent-collapse[aria-disabled='true'] {
+  opacity: var(--portal-opacity-disabled);
+  cursor: default;
+}
+
 :is(.portal-agent-collapse, .portal-agent-new, .portal-agent-menu-trigger) svg {
   width: 0.875rem;
   height: 0.875rem;
