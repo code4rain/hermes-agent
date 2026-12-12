@@ -32,6 +32,19 @@ def _is_image_part(part: Any) -> bool:
     return isinstance(part, dict) and part.get("type") in _IMAGE_PART_TYPES
 
 
+def messages_have_image_parts(messages: Any) -> bool:
+    """True when any message carries a native image part (user or tool result)."""
+    if not isinstance(messages, (list, tuple)):
+        return False
+    for msg in messages:
+        if not isinstance(msg, dict):
+            continue
+        content = msg.get("content")
+        if isinstance(content, list) and any(_is_image_part(part) for part in content):
+            return True
+    return False
+
+
 def _salvage_text_parts(content: list, *, any_dict_text: bool) -> list[str]:
     """Stripped, non-empty text from string parts and text-typed dict parts (or any dict's
     ``text`` when ``any_dict_text``), in order."""
@@ -141,6 +154,38 @@ class VisionMessagePrepMixin:
             return _lookup_supports_vision(provider, model, load_config()) is True
         except Exception:
             return False
+
+    def _try_activate_vision_fallback(self) -> bool:
+        """Switch to the first vision-capable fallback rung before an image request."""
+        from agent.chat_completion_helpers import try_activate_fallback
+        from agent.error_classifier import FailoverReason
+        return try_activate_fallback(
+            self,
+            reason=FailoverReason.vision_unsupported,
+            require_vision=True,
+        )
+
+    def _route_images_to_vision_fallback(self, messages: Any) -> bool:
+        """Pre-route an image-bearing turn when the active model is text-only.
+
+        Runs before request assembly so the primary never receives a request it
+        cannot serve. Explicit ``agent.image_input_mode: text`` keeps the legacy
+        describe-then-send path; no vision-capable fallback also leaves it intact.
+        """
+        if not messages_have_image_parts(messages):
+            return False
+        if self._model_supports_vision():
+            return False
+        try:
+            from hermes_cli.config import load_config
+            from agent.image_routing import has_vision_fallback
+            cfg = load_config()
+            mode = str((cfg.get("agent") or {}).get("image_input_mode") or "auto").strip().lower()
+            if mode == "text" or not has_vision_fallback(cfg):
+                return False
+        except Exception:
+            return False
+        return self._try_activate_vision_fallback()
 
     def _provider_supports_vision_tool_messages(self) -> bool:
         """True if the active provider accepts list-type tool content (some, e.g. Xiaomi MiMo, take

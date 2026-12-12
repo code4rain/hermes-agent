@@ -1967,10 +1967,21 @@ def _rescope_fallback_extra_body(agent, old_model: str, old_provider: str, old_b
         logger.debug("Failed to resolve extra_body for fallback %s; keeping current: %s", agent.model, _eb_err)
 
 
-def try_activate_fallback(agent, reason: FailoverReason | None = None, reset_at=None) -> bool:
+def try_activate_fallback(
+    agent,
+    reason: FailoverReason | None = None,
+    reset_at=None,
+    *,
+    require_vision: bool = False,
+) -> bool:
     """Switch to the next fallback model/provider in the chain; False when exhausted. Swaps client,
     model slug and provider in place so the retry loop continues on the new backend; client
-    construction goes through resolve_provider_client (no duplicated provider→key mappings)."""
+    construction goes through resolve_provider_client (no duplicated provider→key mappings).
+
+    ``require_vision`` skips text-only rungs and is used by image pre-routing; on
+    failure the chain index is restored so normal error fallback can still use
+    every rung.
+    """
     from agent.fallback_cooldown import (
         _arm_rate_limit_cooldown, _fallback_chain_exhausted, switch_deferred_by_reset,
     )
@@ -1978,8 +1989,16 @@ def try_activate_fallback(agent, reason: FailoverReason | None = None, reset_at=
     if switch_deferred_by_reset(agent, reason, reset_at):
         return False
     cooldown_seconds = _arm_rate_limit_cooldown(agent, reason, reset_at=reset_at)
+    start_index = int(getattr(agent, "_fallback_index", 0) or 0)
+    vision_cfg = None
+    if require_vision:
+        from hermes_cli.config import load_config
+        vision_cfg = load_config()
     while True:
         if agent._fallback_index >= len(agent._fallback_chain):
+            if require_vision:
+                agent._fallback_index = start_index
+                return False
             return _fallback_chain_exhausted(agent, reason)
         fb = agent._fallback_chain[agent._fallback_index]
         agent._fallback_index += 1
@@ -1989,6 +2008,10 @@ def try_activate_fallback(agent, reason: FailoverReason | None = None, reset_at=
         unavailable = agent._unavailable_fallback_keys
         fb_provider = (fb.get("provider") or "").strip().lower()
         fb_model = (fb.get("model") or "").strip()
+        if require_vision:
+            from agent.image_routing import fallback_entry_supports_vision
+            if not fallback_entry_supports_vision(fb, vision_cfg):
+                continue
         if _should_skip_fallback_candidate(agent, fb, fb_key, fb_provider, fb_model, unavailable):
             continue
 
