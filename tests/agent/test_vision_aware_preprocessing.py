@@ -135,6 +135,60 @@ class TestPrepareMessagesForNonVision:
         assert "[Image: thing]" in out[2]["content"]
 
 
+# ─── vision-aware fallback pre-routing ──────────────────────────────────────
+
+
+class TestVisionFallbackPreRouting:
+    def test_no_images_does_not_route(self):
+        agent = _make_agent()
+        with patch.object(agent, "_try_activate_vision_fallback") as activate:
+            assert agent._route_images_to_vision_fallback([PLAIN_USER_MSG]) is False
+        activate.assert_not_called()
+
+    def test_vision_primary_does_not_route(self):
+        agent = _make_agent()
+        with patch.object(agent, "_model_supports_vision", return_value=True), \
+             patch.object(agent, "_try_activate_vision_fallback") as activate:
+            assert agent._route_images_to_vision_fallback([IMG_PARTS_USER_MSG]) is False
+        activate.assert_not_called()
+
+    def test_text_mode_does_not_route(self):
+        agent = _make_agent()
+        cfg = {"agent": {"image_input_mode": "text"}}
+        with patch.object(agent, "_model_supports_vision", return_value=False), \
+             patch("hermes_cli.config.load_config", return_value=cfg), \
+             patch("agent.image_routing.has_vision_fallback", return_value=True), \
+             patch.object(agent, "_try_activate_vision_fallback") as activate:
+            assert agent._route_images_to_vision_fallback([IMG_PARTS_USER_MSG]) is False
+        activate.assert_not_called()
+
+    def test_no_vision_fallback_does_not_route(self):
+        agent = _make_agent()
+        with patch.object(agent, "_model_supports_vision", return_value=False), \
+             patch("hermes_cli.config.load_config", return_value={}), \
+             patch("agent.image_routing.has_vision_fallback", return_value=False), \
+             patch.object(agent, "_try_activate_vision_fallback") as activate:
+            assert agent._route_images_to_vision_fallback([IMG_PARTS_USER_MSG]) is False
+        activate.assert_not_called()
+
+    def test_image_turn_activates_vision_fallback(self):
+        agent = _make_agent()
+        with patch.object(agent, "_model_supports_vision", return_value=False), \
+             patch("hermes_cli.config.load_config", return_value={}), \
+             patch("agent.image_routing.has_vision_fallback", return_value=True), \
+             patch.object(agent, "_try_activate_vision_fallback", return_value=True) as activate:
+            assert agent._route_images_to_vision_fallback([IMG_PARTS_USER_MSG]) is True
+        activate.assert_called_once_with()
+
+    def test_failed_activation_returns_false(self):
+        agent = _make_agent()
+        with patch.object(agent, "_model_supports_vision", return_value=False), \
+             patch("hermes_cli.config.load_config", return_value={}), \
+             patch("agent.image_routing.has_vision_fallback", return_value=True), \
+             patch.object(agent, "_try_activate_vision_fallback", return_value=False):
+            assert agent._route_images_to_vision_fallback([IMG_PARTS_USER_MSG]) is False
+
+
 # ─── _model_supports_vision ──────────────────────────────────────────────────
 
 

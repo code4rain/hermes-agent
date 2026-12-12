@@ -57,6 +57,38 @@ class TestDecideImageInputMode:
         with patch("agent.image_routing._lookup_supports_vision", return_value=None):
             assert decide_image_input_mode("openrouter", "brand-new-slug", {}) == "text"
 
+    def test_auto_native_when_vision_fallback_available(self):
+        """A text-only primary still attaches natively when a fallback can see."""
+        cfg = {"fallback_providers": [{"provider": "custom", "model": "deepseek-vl"}]}
+        verdicts = {("custom", "ergo"): False, ("custom", "deepseek-vl"): True}
+        with patch(
+            "agent.image_routing._lookup_supports_vision",
+            side_effect=lambda p, m, cfg=None, **kw: verdicts.get((p, m)),
+        ):
+            assert decide_image_input_mode("custom", "ergo", cfg) == "native"
+
+    def test_auto_text_when_no_vision_fallback(self):
+        cfg = {"fallback_providers": [{"provider": "custom", "model": "text-only"}]}
+        with patch("agent.image_routing._lookup_supports_vision", return_value=False):
+            assert decide_image_input_mode("custom", "ergo", cfg) == "text"
+
+    def test_explicit_text_ignores_vision_fallback(self):
+        cfg = {
+            "agent": {"image_input_mode": "text"},
+            "fallback_providers": [{"provider": "custom", "model": "deepseek-vl"}],
+        }
+        with patch("agent.image_routing._lookup_supports_vision", return_value=True):
+            assert decide_image_input_mode("custom", "ergo", cfg) == "text"
+
+    def test_legacy_fallback_model_counts_as_vision_fallback(self):
+        cfg = {"fallback_model": {"provider": "custom", "model": "deepseek-vl"}}
+        verdicts = {("custom", "ergo"): False, ("custom", "deepseek-vl"): True}
+        with patch(
+            "agent.image_routing._lookup_supports_vision",
+            side_effect=lambda p, m, cfg=None, **kw: verdicts.get((p, m)),
+        ):
+            assert decide_image_input_mode("custom", "ergo", cfg) == "native"
+
     def test_auto_explicit_aux_backend_is_the_defacto_route(self):
         """Maintainer decision (2026-08-28, reverses #29135): a user who
         NAMED a dedicated vision backend wants it used — even when the
