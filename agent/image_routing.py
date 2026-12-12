@@ -173,6 +173,34 @@ def _supports_vision_override(
     return next((v for v in (_model_supports_vision_override(m, model) for m in model_maps) if v is not None), None)
 
 
+def _fallback_entries(cfg: Optional[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Configured fallback rungs (``fallback_providers`` plus legacy ``fallback_model``)."""
+    if not isinstance(cfg, dict):
+        return []
+    raw = cfg.get("fallback_providers")
+    if isinstance(raw, dict):
+        raw = [raw]
+    entries = [e for e in (raw if isinstance(raw, list) else []) if isinstance(e, dict)]
+    legacy = cfg.get("fallback_model")
+    if isinstance(legacy, dict):
+        entries.insert(0, legacy)
+    return [e for e in entries if e.get("provider") and e.get("model")]
+
+
+def fallback_entry_supports_vision(entry: dict[str, Any], cfg: Optional[dict[str, Any]] = None) -> bool:
+    """True when a fallback rung's provider/model explicitly supports image input."""
+    return _lookup_supports_vision(
+        str(entry.get("provider") or "").strip(),
+        str(entry.get("model") or "").strip(),
+        cfg,
+    ) is True
+
+
+def has_vision_fallback(cfg: Optional[dict[str, Any]]) -> bool:
+    """True when at least one configured fallback rung can accept native images."""
+    return any(fallback_entry_supports_vision(entry, cfg) for entry in _fallback_entries(cfg))
+
+
 def _resolve_inference_value(
     cfg: Optional[dict[str, Any]],
     provider: str,
@@ -417,7 +445,13 @@ def decide_image_input_mode(
         return "text"
     # Keep the three-argument call contract for callers/tests that replace the lookup hook.
     extra = {"requested_provider": requested_provider} if requested_provider else {}
-    return "native" if _lookup_supports_vision(provider, model, cfg, **extra) is True else "text"
+    if _lookup_supports_vision(provider, model, cfg, **extra) is True:
+        return "native"
+    # A text-only primary can still serve the turn through a vision-capable
+    # fallback rung; attach natively so the agent can pre-route before sending.
+    if has_vision_fallback(cfg):
+        return "native"
+    return "text"
 
 
 # Image size handling is REACTIVE: attach at full size and let
@@ -619,4 +653,11 @@ def split_image_notes(text: str) -> tuple[str, list[str]]:
     return (rest, paths) if paths else (text, [])
 
 
-__all__ = ["build_native_content_parts", "decide_image_input_mode", "extract_image_refs", "split_image_notes"]
+__all__ = [
+    "build_native_content_parts",
+    "decide_image_input_mode",
+    "extract_image_refs",
+    "fallback_entry_supports_vision",
+    "has_vision_fallback",
+    "split_image_notes",
+]

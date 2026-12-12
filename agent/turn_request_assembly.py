@@ -154,6 +154,18 @@ def assemble_api_request(
         moa_config=moa_config, active_system_prompt=active_system_prompt,
     )
 
+    # Pre-route image-bearing turns away from a text-only primary before any
+    # request payload is built; the fallback receives the native image parts.
+    if isinstance(messages, list):
+        try:
+            turn_start = int(current_turn_user_idx)
+        except (TypeError, ValueError):
+            turn_start = -1
+        if 0 <= turn_start < len(messages):
+            route_images = getattr(agent, "_route_images_to_vision_fallback", None)
+            if callable(route_images):
+                route_images(messages[turn_start:])
+
     if moa_config:
         _append_moa_context(agent, api_messages, moa_config, original_user_message)
 
